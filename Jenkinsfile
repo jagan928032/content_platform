@@ -1,260 +1,274 @@
 // ============================================================
-//  Chronicle — Jenkins Declarative Pipeline (DevSecOps)
-//  Stages: Checkout → Build → SonarQube → Docker Build →
-//          Trivy Scan → Deploy → Health Check
+//  Chronicle CMS — Local Demo Jenkinsfile
+//  Works with: Local Jenkins (Docker) + SonarQube + Trivy
+//  GitHub repo: https://github.com/jagan928032/content_platform
 // ============================================================
 
 pipeline {
-
-  // ── Run on any available agent (or label your Jenkins node)
   agent any
 
-  // ── Global environment variables ─────────────────────────
   environment {
-    APP_NAME       = "chronicle-app"
-    IMAGE_NAME     = "chronicle"
-    IMAGE_TAG      = "${env.BUILD_NUMBER}"
-    CONTAINER_PORT = "3000"
-    HOST_PORT      = "3000"
-    SONAR_PROJECT  = "chronicle-cms"
-    TRIVY_SEVERITY = "HIGH,CRITICAL"
-    HEALTH_URL     = "http://localhost:${HOST_PORT}/api/posts"
-
-    // Jenkins credential IDs (configure in Jenkins → Credentials)
-    SONAR_TOKEN    = credentials('sonarqube-token')
-    AWS_KEY_ID     = credentials('aws-access-key-id')
-    AWS_SECRET     = credentials('aws-secret-access-key')
+    APP_NAME    = "chronicle-app"
+    IMAGE_NAME  = "chronicle"
+    IMAGE_TAG   = "${env.BUILD_NUMBER}"
+    HOST_PORT   = "3000"
+    HEALTH_URL  = "http://host.docker.internal:${HOST_PORT}/api/posts"
+    SONAR_URL   = "http://sonarqube:9000"
+    GIT_REPO    = "https://github.com/jagan928032/content_platform.git"
   }
 
-  // ── Build options ─────────────────────────────────────────
   options {
-    buildDiscarder(logRotator(numToKeepStr: '10'))
+    buildDiscarder(logRotator(numToKeepStr: '5'))
     timestamps()
-    timeout(time: 30, unit: 'MINUTES')
+    timeout(time: 20, unit: 'MINUTES')
     disableConcurrentBuilds()
   }
 
-  // ── Poll SCM or use webhook trigger ──────────────────────
-  triggers {
-    pollSCM('H/5 * * * *')   // Every 5 min — replace with webhook in prod
-  }
-
-  // ─────────────────────────────────────────────────────────
   stages {
 
-    // ── Stage 1: Code Checkout ──────────────────────────────
-    stage('Checkout') {
+    // ── Stage 1: Checkout ──────────────────────────────────
+    stage('📥 Checkout') {
       steps {
-        echo '🔄 Checking out source code from GitHub…'
-        checkout scm
+        echo "═══════════════════════════════════════"
+        echo " STAGE 1 — Pulling code from GitHub   "
+        echo "═══════════════════════════════════════"
+        checkout([
+          $class: 'GitSCM',
+          branches: [[name: '*/main']],
+          userRemoteConfigs: [[url: "${GIT_REPO}"]]
+        ])
         sh '''
-          echo "=== Repo Info ==="
+          echo "── Repo info ──────────────────────────"
           git log --oneline -5
-          git status
+          echo "── Changed files ──────────────────────"
+          git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "(first commit)"
+          echo "── Directory structure ────────────────"
+          ls -la
         '''
       }
     }
 
-    // ── Stage 2: Build ────────────────────────────────────
-    stage('Build & Validate') {
+    // ── Stage 2: Build & Validate ──────────────────────────
+    stage('⚙️  Build') {
       steps {
-        echo '📦 Installing dependencies and validating project structure…'
+        echo "═══════════════════════════════════════"
+        echo " STAGE 2 — Install deps & validate    "
+        echo "═══════════════════════════════════════"
         sh '''
-          # Verify required files exist
-          for f in index.js index.html style.css script.js package.json Dockerfile; do
-            [ -f "$f" ] || { echo "❌ Missing required file: $f"; exit 1; }
-          done
-          echo "✅ Project structure valid"
+          echo "Node version: $(node --version 2>/dev/null || echo NOT_INSTALLED)"
+          echo "NPM  version: $(npm --version 2>/dev/null || echo NOT_INSTALLED)"
 
-          # Install Node dependencies
-          node --version
-          npm --version
-          npm ci --omit=dev
-          echo "✅ Dependencies installed"
+          # Validate required files
+          echo "── Checking required files ──"
+          for f in index.js index.html style.css script.js package.json Dockerfile; do
+            if [ -f "$f" ]; then
+              echo "  ✅  $f"
+            else
+              echo "  ❌  MISSING: $f"
+              exit 1
+            fi
+          done
+
+          # Install dependencies
+          echo "── Installing dependencies ──"
+          npm ci --omit=dev 2>&1
+          echo "✅ Build complete — $(ls node_modules | wc -l | tr -d ' ') packages installed"
         '''
-      }
-      post {
-        failure { echo '❌ Build stage failed — check package.json and node version.' }
       }
     }
 
-    // ── Stage 3: SonarQube Code Quality Scan ──────────────
-    stage('SonarQube Analysis') {
+    // ── Stage 3: SonarQube Scan ───────────────────────────
+    stage('🔍 SonarQube Scan') {
       steps {
-        echo '🔍 Running SonarQube static analysis…'
-        withSonarQubeEnv('SonarQube') {          // 'SonarQube' = server name in Jenkins config
+        echo "═══════════════════════════════════════"
+        echo " STAGE 3 — SonarQube Code Analysis    "
+        echo "═══════════════════════════════════════"
+        withSonarQubeEnv('SonarQube') {
           sh '''
-            npx sonar-scanner \
-              -Dsonar.projectKey=${SONAR_PROJECT} \
+            # Install sonar-scanner if not present
+            if ! command -v sonar-scanner &>/dev/null; then
+              echo "Installing sonar-scanner via npm…"
+              npm install -g sonar-scanner --silent
+            fi
+
+            sonar-scanner \
+              -Dsonar.projectKey=chronicle-cms \
               -Dsonar.projectName="Chronicle CMS" \
+              -Dsonar.projectVersion=1.${BUILD_NUMBER} \
               -Dsonar.sources=. \
-              -Dsonar.exclusions="node_modules/**,uploads/**,devops/**,*.test.js" \
-              -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info \
-              -Dsonar.host.url=${SONAR_HOST_URL} \
-              -Dsonar.token=${SONAR_TOKEN}
+              -Dsonar.exclusions="node_modules/**,uploads/**,devops/**" \
+              -Dsonar.host.url=${SONAR_URL} \
+              -Dsonar.token=${SONAR_AUTH_TOKEN}
           '''
         }
       }
     }
 
-    // ── SonarQube Quality Gate (blocks pipeline if failed)
-    stage('Quality Gate') {
+    // ── Quality Gate ──────────────────────────────────────
+    stage('🚦 Quality Gate') {
       steps {
-        echo '🚦 Waiting for SonarQube Quality Gate result…'
-        timeout(time: 5, unit: 'MINUTES') {
+        echo "Waiting for SonarQube Quality Gate…"
+        timeout(time: 3, unit: 'MINUTES') {
           waitForQualityGate abortPipeline: true
         }
-      }
-      post {
-        failure { echo '❌ Quality Gate FAILED — fix code quality issues before proceeding.' }
+        echo "✅ Quality Gate PASSED"
       }
     }
 
     // ── Stage 4: Docker Build ─────────────────────────────
-    stage('Docker Build') {
+    stage('🐳 Docker Build') {
       steps {
-        echo "🐳 Building Docker image ${IMAGE_NAME}:${IMAGE_TAG}…"
+        echo "═══════════════════════════════════════"
+        echo " STAGE 4 — Building Docker Image      "
+        echo "═══════════════════════════════════════"
         sh '''
+          echo "── Building image: ${IMAGE_NAME}:${IMAGE_TAG} ──"
           docker build \
-            --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --build-arg BUILD_NUMBER="${IMAGE_TAG}" \
+            --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -t ${IMAGE_NAME}:${IMAGE_TAG} \
             -t ${IMAGE_NAME}:latest \
-            .
-          echo "✅ Docker image built: ${IMAGE_NAME}:${IMAGE_TAG}"
+            --progress=plain \
+            . 2>&1
+
+          echo ""
+          echo "── Image details ──────────────────────"
           docker images ${IMAGE_NAME}
+          echo ""
+          echo "── Image layers ───────────────────────"
+          docker history ${IMAGE_NAME}:${IMAGE_TAG} --no-trunc=false --format "{{.CreatedBy}}\t{{.Size}}"
         '''
-      }
-      post {
-        failure { echo '❌ Docker build failed — check Dockerfile.' }
       }
     }
 
-    // ── Stage 5: Trivy Image Security Scan ───────────────
-    stage('Trivy Security Scan') {
+    // ── Stage 5: Trivy Security Scan ─────────────────────
+    stage('🔒 Trivy Scan') {
       steps {
-        echo '🔒 Scanning Docker image with Trivy…'
+        echo "═══════════════════════════════════════"
+        echo " STAGE 5 — Trivy Vulnerability Scan   "
+        echo "═══════════════════════════════════════"
         sh '''
-          # Ensure Trivy is installed
-          if ! command -v trivy &> /dev/null; then
+          # Install Trivy if missing
+          if ! command -v trivy &>/dev/null; then
             echo "Installing Trivy…"
-            curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+            curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
+              | sh -s -- -b /usr/local/bin
           fi
 
-          # Run scan — output table to console + JSON report
+          echo "Trivy version: $(trivy --version | head -1)"
+          echo ""
+          echo "── Scanning image: ${IMAGE_NAME}:${IMAGE_TAG} ──"
+
+          # Full vulnerability scan (only fail on HIGH/CRITICAL)
           trivy image \
-            --severity ${TRIVY_SEVERITY} \
+            --severity HIGH,CRITICAL \
             --exit-code 1 \
             --no-progress \
             --format table \
-            ${IMAGE_NAME}:${IMAGE_TAG} 2>&1 | tee trivy-report.txt
+            ${IMAGE_NAME}:${IMAGE_TAG} 2>&1 | tee trivy-result.txt || TRIVY_EXIT=$?
 
-          EXIT_CODE=${PIPESTATUS[0]}
-
-          # Also output JSON for archiving
+          echo ""
+          echo "── OS packages in image ───────────────"
           trivy image \
-            --severity ${TRIVY_SEVERITY} \
-            --format json \
-            --output trivy-report.json \
-            ${IMAGE_NAME}:${IMAGE_TAG} || true
+            --list-all-pkgs \
+            --format table \
+            --no-progress \
+            ${IMAGE_NAME}:${IMAGE_TAG} 2>/dev/null | head -40 || true
 
-          if [ $EXIT_CODE -ne 0 ]; then
-            echo "❌ Trivy found HIGH/CRITICAL vulnerabilities — pipeline aborted."
+          if [ "${TRIVY_EXIT:-0}" -ne 0 ]; then
+            echo "❌ HIGH/CRITICAL vulnerabilities found — aborting."
             exit 1
           fi
           echo "✅ No HIGH/CRITICAL vulnerabilities found."
         '''
       }
       post {
-        always {
-          // Archive the Trivy reports
-          archiveArtifacts artifacts: 'trivy-report.*', allowEmptyArchive: true
-        }
-        failure { echo '❌ Image contains critical vulnerabilities — deployment blocked.' }
+        always { archiveArtifacts artifacts: 'trivy-result.txt', allowEmptyArchive: true }
       }
     }
 
     // ── Stage 6: Deploy ────────────────────────────────────
-    stage('Deploy') {
+    stage('🚀 Deploy') {
       steps {
-        echo '🚀 Deploying container…'
+        echo "═══════════════════════════════════════"
+        echo " STAGE 6 — Deploying Container        "
+        echo "═══════════════════════════════════════"
         sh '''
-          # Save image tag for potential rollback
-          PREV_TAG=$(docker ps --filter name=${APP_NAME} --format "{{.Image}}" 2>/dev/null || echo "none")
-          echo "Previous image: ${PREV_TAG}" > .rollback-info
+          # Save rollback reference
+          PREV=$(docker ps --filter name=${APP_NAME} --format "{{.Image}}" 2>/dev/null || echo "none")
+          echo "Previous image: ${PREV}" > .rollback-info
+          echo "Rollback info saved: ${PREV}"
 
-          # Stop and remove existing container gracefully
+          # Stop existing container
           if docker ps -q --filter name=${APP_NAME} | grep -q .; then
-            echo "Stopping existing container…"
-            docker stop ${APP_NAME} || true
-            docker rm   ${APP_NAME} || true
+            echo "Stopping existing ${APP_NAME}…"
+            docker stop ${APP_NAME}
+            docker rm   ${APP_NAME}
+          else
+            echo "No existing container to stop."
           fi
 
           # Run new container
           docker run -d \
             --name ${APP_NAME} \
             --restart unless-stopped \
-            -p ${HOST_PORT}:${CONTAINER_PORT} \
-            -v $(pwd)/uploads:/app/uploads \
-            --health-cmd "wget -qO- http://localhost:${CONTAINER_PORT}/api/posts || exit 1" \
+            -p ${HOST_PORT}:3000 \
+            --health-cmd "wget -qO- http://localhost:3000/api/posts || exit 1" \
             --health-interval 30s \
             --health-timeout  5s \
             --health-retries  3 \
             --health-start-period 15s \
             ${IMAGE_NAME}:${IMAGE_TAG}
 
-          echo "✅ Container ${APP_NAME} started with image ${IMAGE_NAME}:${IMAGE_TAG}"
-          docker ps --filter name=${APP_NAME}
+          echo ""
+          echo "── Running containers ─────────────────"
+          docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}"
         '''
       }
       post {
         failure {
-          echo '❌ Deploy failed — triggering rollback…'
-          sh './devops/scripts/rollback.sh || true'
+          sh 'bash devops/scripts/rollback.sh || true'
         }
       }
     }
 
-    // ── Stage 7: Health Check ──────────────────────────────
-    stage('Health Check') {
+    // ── Stage 7: Health Check ─────────────────────────────
+    stage('❤️  Health Check') {
       steps {
-        echo '❤️  Running post-deployment health check…'
+        echo "═══════════════════════════════════════"
+        echo " STAGE 7 — Post-deploy Health Check   "
+        echo "═══════════════════════════════════════"
         sh '''
-          chmod +x devops/scripts/health-check.sh
-          ./devops/scripts/health-check.sh
+          APP_NAME=${APP_NAME} HOST_PORT=${HOST_PORT} bash devops/scripts/health-check.sh
         '''
       }
       post {
         failure {
-          echo '❌ Health check failed — rolling back…'
-          sh './devops/scripts/rollback.sh || true'
+          sh 'bash devops/scripts/rollback.sh || true'
         }
       }
     }
 
   } // end stages
 
-  // ── Post-Pipeline Actions ──────────────────────────────────
   post {
     success {
       echo """
-      ╔══════════════════════════════════════╗
-      ║  ✅ Pipeline SUCCEEDED               ║
-      ║  Build: #${env.BUILD_NUMBER}         ║
-      ║  App:   http://localhost:${HOST_PORT} ║
-      ╚══════════════════════════════════════╝
+      ╔═══════════════════════════════════════╗
+      ║  ✅  PIPELINE SUCCEEDED               ║
+      ║  Build #${env.BUILD_NUMBER}           ║
+      ║  Image: chronicle:${env.BUILD_NUMBER} ║
+      ║  URL:   http://localhost:3000         ║
+      ╚═══════════════════════════════════════╝
       """
     }
     failure {
-      echo '❌ Pipeline FAILED — check stage logs above.'
-      // In production: add email/Slack notification here
-      // emailext to: 'your-team@example.com', subject: "Build #${BUILD_NUMBER} FAILED", body: "Check Jenkins."
+      echo "❌ PIPELINE FAILED — check stage logs above."
     }
     always {
-      // Prune dangling Docker images to save disk space
       sh 'docker image prune -f || true'
       cleanWs()
     }
   }
 
-} // end pipeline
+}

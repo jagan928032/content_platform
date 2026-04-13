@@ -1,0 +1,87 @@
+version: '3.9'
+
+# ============================================================
+#  Chronicle CMS — DevSecOps Local Stack
+#  Services: Jenkins + SonarQube + Chronicle App
+#  Run: docker compose -f devops/docker-compose.devops.yml up -d
+# ============================================================
+
+networks:
+  devsecops-net:
+    external: true
+
+volumes:
+  jenkins_home:
+  sonarqube_data:
+  sonarqube_logs:
+  sonarqube_extensions:
+
+services:
+
+  # ── Jenkins ───────────────────────────────────────────────
+  jenkins:
+    image: jenkins/jenkins:lts-jdk17
+    container_name: jenkins
+    restart: unless-stopped
+    privileged: true
+    user: root          # needed to access Docker socket
+    ports:
+      - "8080:8080"     # Jenkins UI
+      - "50000:50000"   # Jenkins agent port
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock   # Docker-in-Docker
+      - /usr/local/bin/docker:/usr/local/bin/docker # Docker CLI
+    environment:
+      - JAVA_OPTS=-Djenkins.install.runSetupWizard=false
+      - JENKINS_OPTS=--prefix=/
+    networks:
+      - devsecops-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/login"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  # ── SonarQube ────────────────────────────────────────────
+  sonarqube:
+    image: sonarqube:lts-community
+    container_name: sonarqube
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+    volumes:
+      - sonarqube_data:       /opt/sonarqube/data
+      - sonarqube_logs:       /opt/sonarqube/logs
+      - sonarqube_extensions: /opt/sonarqube/extensions
+    environment:
+      - SONAR_ES_BOOTSTRAP_CHECKS_DISABLE=true
+    networks:
+      - devsecops-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/api/system/status"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+
+  # ── Chronicle App ────────────────────────────────────────
+  app:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    container_name: chronicle-app
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - ../../uploads:/app/uploads
+    networks:
+      - devsecops-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/posts"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
