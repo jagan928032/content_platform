@@ -1,0 +1,26 @@
+# Chronicle — Content Management Platform
+# Docker Compose — for local container-based development/demo
+
+version: '3.9'
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: chronicle-app
+    ports:
+      - "3000:3000"
+    volumes:
+      # Persist uploaded images across container restarts
+      - ./uploads:/app/uploads
+    environment:
+      - PORT=3000
+      - NODE_ENV=production
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/posts"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

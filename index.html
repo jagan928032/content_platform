@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chronicle — Modern Content Platform</title>
+  <meta name="description" content="A modern blogging and content management platform. Write, share, and discover stories." />
+  <meta property="og:title" content="Chronicle — Modern Content Platform" />
+  <meta property="og:description" content="Write, share, and discover stories that matter." />
+
+  <!-- Favicon emoji -->
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>✍️</text></svg>" />
+
+  <!-- Styles -->
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- ── Toast Notification Container ── -->
+  <div class="toast-container" id="toastContainer" role="alert" aria-live="polite"></div>
+
+  <!-- ── Navbar ── -->
+  <nav class="navbar" id="navbar">
+    <a class="nav-brand" href="#" id="homeLink" aria-label="Chronicle home">
+      <div class="nav-brand-icon">✍️</div>
+      <span class="nav-brand-name">Chronicle</span>
+    </a>
+
+    <div class="nav-actions">
+      <button class="btn btn-ghost btn-sm" id="navHomeBtn" aria-label="Go to feed">
+        🏠 Feed
+      </button>
+      <button class="btn btn-primary btn-sm" id="navCreateBtn" aria-label="Create a new post">
+        ✦ New Post
+      </button>
+    </div>
+  </nav>
+
+  <!-- ── Hero Section ── -->
+  <section class="hero" id="heroSection">
+    <div class="container">
+      <div class="hero-badge">✦ &nbsp; Open Platform</div>
+      <h1>Where <span>Ideas</span> Come Alive</h1>
+      <p>Create, publish, and discover stories that inspire. A home for thinkers, makers, and storytellers.</p>
+      <button class="btn btn-primary" id="heroCreateBtn" aria-label="Start writing your first post">
+        ✦ Start Writing
+      </button>
+    </div>
+  </section>
+
+  <!-- ── Main Content ── -->
+  <main class="container">
+    <div class="main-layout">
+
+      <!-- ── Feed Column ── -->
+      <section id="feedSection" aria-label="Post feed">
+
+        <!-- Search Bar -->
+        <div class="search-wrap">
+          <span class="search-icon">🔍</span>
+          <input
+            type="search"
+            id="searchInput"
+            class="search-input"
+            placeholder="Search posts by title or author…"
+            aria-label="Search posts"
+          />
+        </div>
+
+        <!-- Feed Header -->
+        <div class="section-header">
+          <h2 class="section-title">Latest Posts</h2>
+          <span id="postCountBadge" style="font-size:0.8rem;color:var(--text-muted);"></span>
+        </div>
+
+        <!-- Post Feed -->
+        <div class="feed-area" id="feedArea" role="list">
+          <!-- Skeleton loaders shown initially -->
+          <div class="skeleton-card" id="skel1">
+            <div class="skeleton skeleton-img"></div>
+            <div class="skeleton-body">
+              <div class="skeleton skeleton-line wide"></div>
+              <div class="skeleton skeleton-line mid"></div>
+              <div class="skeleton skeleton-line short"></div>
+            </div>
+          </div>
+          <div class="skeleton-card" id="skel2">
+            <div class="skeleton skeleton-img"></div>
+            <div class="skeleton-body">
+              <div class="skeleton skeleton-line wide"></div>
+              <div class="skeleton skeleton-line mid"></div>
+              <div class="skeleton skeleton-line short"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Sidebar ── -->
+      <aside class="sidebar" aria-label="Sidebar widgets">
+
+        <!-- Create Post Card — visible in sidebar on desktop / becomes inline on mobile -->
+        <div class="create-post-card" id="createPostCard">
+          <div class="section-header" style="margin-bottom:1.25rem;">
+            <h2 class="section-title">Create Post</h2>
+          </div>
+
+          <form id="postForm" novalidate enctype="multipart/form-data">
+            <!-- Author -->
+            <div class="author-row">
+              <div class="form-group">
+                <label class="form-label" for="authorInput">Author</label>
+                <input
+                  type="text"
+                  id="authorInput"
+                  class="form-input"
+                  placeholder="Your name (optional)"
+                  maxlength="60"
+                  autocomplete="name"
+                />
+              </div>
+              <div class="form-group" style="display:flex;align-items:flex-end;">
+                <!-- placeholder col for visual balance -->
+              </div>
+            </div>
+
+            <!-- Title -->
+            <div class="form-group">
+              <label class="form-label" for="titleInput">Title <span style="color:var(--accent-pink)">*</span></label>
+              <input
+                type="text"
+                id="titleInput"
+                class="form-input"
+                placeholder="Give your post a compelling title…"
+                maxlength="120"
+                required
+                aria-required="true"
+              />
+            </div>
+
+            <!-- Content -->
+            <div class="form-group">
+              <label class="form-label" for="contentInput">Content <span style="color:var(--accent-pink)">*</span></label>
+              <textarea
+                id="contentInput"
+                class="form-textarea"
+                placeholder="Share your story, ideas, thoughts…"
+                maxlength="5000"
+                required
+                aria-required="true"
+              ></textarea>
+              <div style="font-size:0.75rem;color:var(--text-muted);text-align:right;margin-top:0.25rem;">
+                <span id="charCount">0</span>/5000
+              </div>
+            </div>
+
+            <!-- Image Upload -->
+            <div class="form-group">
+              <label class="form-label">Cover Image</label>
+              <div class="upload-zone" id="uploadZone" role="button" tabindex="0" aria-label="Upload cover image">
+                <input
+                  type="file"
+                  id="imageInput"
+                  name="image"
+                  accept="image/jpeg,image/png,image/gif,image/webp"
+                  aria-label="Select image file"
+                />
+                <span class="upload-icon">🖼️</span>
+                <div class="upload-text"><strong>Click to upload</strong> or drag & drop</div>
+                <div class="upload-hint">JPEG, PNG, GIF, WebP — max 5 MB</div>
+              </div>
+              <div class="upload-preview" id="uploadPreview">
+                <img src="" alt="Preview" id="previewImg" />
+                <button type="button" class="remove-img" id="removeImgBtn" aria-label="Remove selected image">✕</button>
+              </div>
+            </div>
+
+            <!-- Submit -->
+            <button type="submit" class="btn btn-primary" id="submitBtn" style="width:100%;justify-content:center;">
+              <span id="submitLabel">✦ Publish Post</span>
+              <span id="submitSpinner" class="spinner" style="display:none;"></span>
+            </button>
+          </form>
+        </div>
+
+        <!-- Stats Widget -->
+        <div class="sidebar-widget">
+          <div class="widget-title">📊 Platform Stats</div>
+          <div class="stat-grid">
+            <div class="stat-item">
+              <div class="stat-value" id="statPosts">0</div>
+              <div class="stat-label">Posts</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-value" id="statLikes">0</div>
+              <div class="stat-label">Likes</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Trending Tags Widget -->
+        <div class="sidebar-widget">
+          <div class="widget-title">🔥 Trending Tags</div>
+          <div class="tag-cloud">
+            <span class="tag" data-tag="Technology">Technology</span>
+            <span class="tag" data-tag="Design">Design</span>
+            <span class="tag" data-tag="DevOps">DevOps</span>
+            <span class="tag" data-tag="Cloud">Cloud</span>
+            <span class="tag" data-tag="AI">AI</span>
+            <span class="tag" data-tag="Web Dev">Web Dev</span>
+            <span class="tag" data-tag="Startup">Startup</span>
+          </div>
+        </div>
+
+      </aside>
+    </div>
+  </main>
+
+  <!-- ── Modal (Read More) ── -->
+  <div class="modal-overlay" id="modalOverlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal" id="modal">
+      <div class="modal-header">
+        <div>
+          <div class="post-meta" style="margin-bottom:0.75rem;">
+            <div class="post-avatar" id="modalAvatar"></div>
+            <div class="post-meta-info">
+              <div class="post-author" id="modalAuthor"></div>
+              <div class="post-date"  id="modalDate"></div>
+            </div>
+          </div>
+          <h2 class="post-title" id="modalTitle"></h2>
+        </div>
+        <button class="modal-close" id="modalClose" aria-label="Close modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <img src="" alt="" class="modal-image" id="modalImage" style="display:none;" />
+        <p class="post-content" id="modalContent"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Footer ── -->
+  <footer class="footer">
+    <p>© 2026 <strong>Chronicle</strong> — Built with ❤️ using Node.js + Express &nbsp;|&nbsp; <a href="https://github.com" target="_blank" rel="noopener">GitHub</a></p>
+  </footer>
+
+  <!-- Script -->
+  <script src="script.js"></script>
+</body>
+</html>
